@@ -392,11 +392,6 @@
             <!-- Week dates will be shown here -->
         </div>
 
-        <div class="who" id="whoComing">
-            <h2 class="who-title">👥 Who's coming this week</h2>
-            <div id="whoList"><div class="row-empty">Loading…</div></div>
-        </div>
-
         <p class="subtitle">Select your name and training days for this week</p>
  
         <div class="info-box">
@@ -515,6 +510,11 @@
  
         <div class="success-message" id="successMessage">
             ✅ Thank you! Your availability for this week has been recorded.
+        </div>
+
+        <div class="who" id="whoComing" style="margin-top: 28px;">
+            <h2 class="who-title">👥 Who's coming this week</h2>
+            <div id="whoList"><div class="row-empty">Loading…</div></div>
         </div>
     </div>
  
@@ -881,13 +881,16 @@
         function renderWhoComing(dayRoster, weekRange) {
             const box = document.getElementById('whoList');
             if (!box) return;
-            const order = [
-                ['tuesday', 'Tuesday - Water'],
-                ['wednesday', 'Wednesday'],
-                ['thursday - water', 'Thursday - Water'],
-                ['saturday', 'Saturday'],
-                ['sunday', 'Sunday']
+            // [key, title, days after Monday]. A day that has already passed is not shown at all.
+            const allDays = [
+                ['tuesday', 'Tuesday - Water', 1],
+                ['wednesday', 'Wednesday', 2],
+                ['thursday - water', 'Thursday - Water', 3],
+                ['saturday', 'Saturday', 5],
+                ['sunday', 'Sunday', 6]
             ];
+            const [sy, sm, sd] = weekRange.start.split('-').map(Number);
+            const order = allDays.filter(([, , offset]) => dateToString(new Date(sy, sm - 1, sd + offset)) >= weekRange.today);
             let openKey = null;
             order.forEach(([key]) => {
                 const list = dayRoster[key] || [];
@@ -895,6 +898,13 @@
             });
 
             box.innerHTML = '';
+            if (order.length === 0) {
+                const none = document.createElement('div');
+                none.className = 'row-empty';
+                none.textContent = 'No more training days this week';
+                box.appendChild(none);
+                return;
+            }
             order.forEach(([key, title]) => {
                 const list = (dayRoster[key] || []).slice().sort((a, b) => a.name.localeCompare(b.name));
                 if (cancelledDays[key] || list.length === 0) {
@@ -1020,7 +1030,7 @@
             allResponses.forEach(response => {
                 if (response.days && Array.isArray(response.days)) {
                     response.days.forEach(day => {
-                        if (day.date < weekRange.start || day.date > weekRange.end) return; // this week only
+                        if (day.date < weekRange.today || day.date > weekRange.end) return; // today and the rest of this week only (passed days are dropped, like the coach view)
                         const dayName = day.name.toLowerCase();
                         if (dayCounts.hasOwnProperty(dayName)) {
                             dayCounts[dayName].total++;
@@ -1637,7 +1647,7 @@
             allResponses.forEach(response => {
                 if (response.days && Array.isArray(response.days)) {
                     response.days.forEach(day => {
-                        if (day.name.toLowerCase() === dayName.toLowerCase() && day.date >= weekRange.start && day.date <= weekRange.end) {
+                        if (day.name.toLowerCase() === dayName.toLowerCase() && day.date >= weekRange.today && day.date <= weekRange.end) {
                             // Check side
                             const paddlingSide = (response.paddlingSide || '').toLowerCase();
                             const category = (response.category || '').toLowerCase();
