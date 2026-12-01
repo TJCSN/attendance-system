@@ -391,6 +391,7 @@
         <div class="week-badge" id="weekBadge">
             <!-- Week dates will be shown here -->
         </div>
+        <a class="jump-who" href="#whoComing">👥 See who's coming this week ↓</a>
 
         <p class="subtitle">Select your name and training days for this week</p>
  
@@ -408,7 +409,7 @@
             </div>
         </div>
  
-        <div class="form-group">
+        <div class="form-group name-group">
             <label for="memberSearch">Your Name *</label>
             <div class="namepick">
                 <input type="text" id="memberSearch" hidden placeholder="🔍 Type to search your name…"
@@ -513,7 +514,7 @@
         </div>
 
         <div class="who" id="whoComing" style="margin-top: 28px;">
-            <h2 class="who-title">👥 Who's coming this week</h2>
+            <h2 class="who-title">👥 Who's coming this week <span class="who-status" id="whoStatus"></span></h2>
             <div id="whoList"><div class="row-empty">Loading…</div></div>
         </div>
     </div>
@@ -530,6 +531,7 @@
     </div>
  
     <script src="sync.js"></script>
+    <script>SeahawkSync.fetchAll().catch(function () {}); // start loading the shared data right away</script>
     <script>
         let allMembers = [];
         let nextWeekDates = {};
@@ -541,7 +543,8 @@
             loadMembersList();
             calculateNextWeekDates();
             disablePastDays(); // Disable checkboxes for past training days
-            updateAttendeeCounts();
+            renderWhoFromCache();   // instant, from this phone's last copy
+            updateAttendeeCounts(); // then the fresh list
             console.log('✅ Initialization complete');
  
             // Debug: Check if everything loaded
@@ -582,7 +585,7 @@
         }
  
         async function loadMembersList() {
-            // Try to load from roster.json first (for GitHub Pages deployment)
+            // roster.json is small and fast, so the name list appears straight away
             try {
                 const response = await fetch('roster.json');
                 if (response.ok) {
@@ -592,27 +595,10 @@
                         trainingDetails = data.trainingDetails || null;
                         googleSheetsApiUrl = data.googleSheetsApiUrl || null;
                         console.log('✅ Loaded roster from roster.json');
-                        if (googleSheetsApiUrl) {
-                            console.log('✅ Google Sheets API URL configured');
-                        }
                     }
                 }
             } catch (e) {
                 console.log('roster.json not found, trying localStorage...');
-            }
- 
-            // Prefer the live Roster tab in the Google Sheet (active members only)
-            try {
-                const all = await SeahawkSync.fetchAll();
-                const sheetMembers = (all.roster || []).filter(m => m.active);
-                if (sheetMembers.length > 0) {
-                    allMembers = sheetMembers;
-                    console.log(`✅ Loaded ${sheetMembers.length} active members from the Roster tab`);
-                } else {
-                    console.log('Roster tab empty or missing, using roster.json');
-                }
-            } catch (e) {
-                console.warn('Could not read Roster tab, using roster.json:', e);
             }
 
             // Fallback to localStorage (for local testing)
@@ -628,14 +614,24 @@
                     }
                 }
             }
- 
+
             populateDropdown();
             displayTrainingDetails();
- 
+
+            // In the background: switch to the live Roster tab when it arrives (nobody waits for it)
+            SeahawkSync.fetchAll().then(all => {
+                const sheetMembers = (all.roster || []).filter(m => m.active);
+                if (sheetMembers.length > 0) {
+                    allMembers = sheetMembers;
+                    populateDropdown();   // keeps the current selection
+                    console.log(`✅ Loaded ${sheetMembers.length} active members from the Roster tab`);
+                }
+            }).catch(e => console.warn('Could not read Roster tab, using roster.json:', e));
+
             // Load schedule config (separate file for weekly updates)
             await loadScheduleConfig();
         }
- 
+
         function getNextDayOfWeek(dayOfWeek) {
             // dayOfWeek: 0=Sunday, 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday
             const today = new Date();
@@ -772,28 +768,6 @@
                 console.log('❌ Sunday manually cancelled');
             }
  
-            // Show banner if any sessions cancelled
-            if (cancelledSessions.length > 0) {
-                const banner = document.createElement('div');
-                banner.style.cssText = `
-                    background: #fff3cd;
-                    border: 2px solid #ffc107;
-                    border-radius: 10px;
-                    padding: 15px;
-                    margin-bottom: 20px;
-                    color: #856404;
-                    text-align: center;
-                    font-weight: 600;
-                `;
-                banner.innerHTML = `⚠️ ${cancelledSessions.length} session(s) cancelled this week:<br><span style="font-weight: normal;">${cancelledSessions.join(', ')}</span>`;
- 
-                const daysSection = document.querySelector('.days-section');
-                if (daysSection && !document.querySelector('.week-banner')) {
-                    banner.className = 'week-banner';
-                    daysSection.insertBefore(banner, daysSection.firstChild);
-                }
-            }
-
             // Redraw "Who's coming" so cancelled days show as cancelled
             if (lastWho) renderWhoComing(lastWho.dayRoster, lastWho.weekRange);
         }
@@ -802,8 +776,10 @@
             // Sort members alphabetically
             allMembers.sort((a, b) => a.name.localeCompare(b.name));
  
-            // Populate dropdown
+            // Populate dropdown (safe to run again: old options are removed, the chosen name is kept)
             const select = document.getElementById('memberSelect');
+            const keepName = select.value;
+            while (select.options.length > 1) select.remove(1);
  
             if (allMembers.length === 0) {
                 const option = document.createElement('option');
@@ -822,6 +798,7 @@
                 option.dataset.gender = member.gender || '';
                 select.appendChild(option);
             });
+            if (keepName) select.value = keepName;
         }
  
         function displayTrainingDetails() {
@@ -952,31 +929,65 @@
             return r.weekStart >= w.start && r.weekStart <= w.end;
         }
 
+        let lastResponses = [];   // the latest list of sign-ups, so a new one can be shown instantly
+
+        function setWhoStatus(text) {
+            const s = document.getElementById('whoStatus');
+            if (s) s.textContent = text || '';
+        }
+
+        // Draw "Who's coming" from this phone's last saved copy right away; fresh data replaces it a moment later
+        function renderWhoFromCache() {
+            try {
+                const c = SeahawkSync.cached();
+                if (c && c.data && Array.isArray(c.data.availability)) {
+                    renderAttendance(c.data.availability);
+                    setWhoStatus('updating…');
+                }
+            } catch (e) {
+                console.warn('Saved copy not used:', e);
+            }
+        }
+
+        // Show a sign-up on the page immediately (before the server round trip finishes)
+        function showMyResponseNow(record) {
+            try {
+                const me = String(record.name).trim().toLowerCase();
+                const others = (lastResponses || []).filter(r =>
+                    !(String(r.name || '').trim().toLowerCase() === me && r.weekStart === record.weekStart));
+                others.push(Object.assign({}, record, { timestamp: new Date().toISOString() }));
+                renderAttendance(others);
+            } catch (e) {
+                console.warn('Could not show the new sign-up yet:', e);
+            }
+        }
+
         async function updateAttendeeCounts() {
-            const weekRange = SeahawkSync.currentWeekRange();
             // Load all responses from Google Sheets (if configured) or localStorage
             let allResponses = [];
- 
-            if (googleSheetsApiUrl) {
+
+            if (await SeahawkSync.getUrl()) {
                 try {
-                    const response = { ok: true, json: async () => ({ success: true, data: (await SeahawkSync.fetchAll()).availability }) };
-                    if (response.ok) {
-                        const result = await response.json();
-                        if (result.success && result.data) {
-                            allResponses = result.data;
-                            console.log(`✅ Loaded ${allResponses.length} submissions from Google Sheets`);
-                        }
-                    }
+                    allResponses = (await SeahawkSync.fetchAll()).availability;
+                    console.log(`✅ Loaded ${allResponses.length} submissions from Google Sheets`);
+                    setWhoStatus('');
                 } catch (e) {
                     console.error('Error loading from Google Sheets:', e);
                     // Fall back to localStorage
                     allResponses = JSON.parse(localStorage.getItem('weeklyAvailability') || '[]');
+                    setWhoStatus('offline - may be out of date');
                 }
             } else {
                 // No Google Sheets configured, use localStorage
                 allResponses = JSON.parse(localStorage.getItem('weeklyAvailability') || '[]');
             }
- 
+            renderAttendance(allResponses);
+        }
+
+        function renderAttendance(allResponses) {
+            const weekRange = SeahawkSync.currentWeekRange();
+            lastResponses = allResponses;
+
             // IMPORTANT: Remove duplicates (same name + same week)
             // This handles cases where backend might have duplicates
             const uniqueResponses = [];
@@ -1405,8 +1416,9 @@
                     if (cb) cb.checked = false;
                 });
                 updateSelection();
-                await checkExistingSubmission(name);
-                await updateAttendeeCounts();
+                showMyResponseNow(record);
+                checkExistingSubmission(name).catch(e => console.warn(e));
+                updateAttendeeCounts().catch(e => console.warn('Count refresh failed:', e));
                 alert("✅ Done. You've been removed from the rest of this week's training.");
             } catch (e) {
                 console.error('Withdraw error:', e);
@@ -1552,7 +1564,8 @@
                 }
             }
 
-            // Refresh the attendee counts in the background so the confirmation shows straight away
+            // Show the new sign-up in "Who's coming" immediately, then confirm with fresh data in the background
+            showMyResponseNow(availability);
             updateAttendeeCounts().catch(e => console.warn('Count refresh failed:', e));
  
             // Show success message
@@ -1588,7 +1601,7 @@
             // Load all responses from Google Sheets or localStorage
             let allResponses = [];
  
-            if (googleSheetsApiUrl) {
+            if (await SeahawkSync.getUrl()) {
                 try {
                     const response = { ok: true, json: async () => ({ success: true, data: (await SeahawkSync.fetchAll()).availability }) };
                     if (response.ok) {
