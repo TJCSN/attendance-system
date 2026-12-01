@@ -12,6 +12,8 @@
   var inflight = {};
   var cache = {};
   var TTL = 8000;
+  var gen = 0;                       // bumped by every save: a request that started before a save is never reused or cached
+  var LAST_KEY = 'seahawkLastData';  // last good copy of the shared data, so pages can draw instantly next time
 
   function getUrl() {
     if (!urlPromise) {
@@ -33,12 +35,21 @@
     return urlPromise;
   }
 
+  function saveLast(data) {
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({ time: Date.now(), data: data })); } catch (e) {}
+  }
+  // The last shared data this phone received ({time, data}) or null. May be a little old: show it, then refresh.
+  function cached() {
+    try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch (e) { return null; }
+  }
+
   async function fetchAll(opts) {
     opts = opts || {};
     var key = opts.all ? 'all' : 'recent';
-    if (!opts.force && cache[key] && Date.now() - cache[key].time < TTL) return cache[key].data;
-    if (!opts.force && inflight[key]) return inflight[key];
+    if (!opts.force && cache[key] && cache[key].gen === gen && Date.now() - cache[key].time < TTL) return cache[key].data;
+    if (!opts.force && inflight[key] && inflight[key].gen === gen) return inflight[key].p;
 
+    var myGen = gen;
     var p = (async function () {
       var url = await getUrl();
       if (!url) throw new Error('Google Sheets URL is not configured');
@@ -48,11 +59,15 @@
       var j = await res.json();
       if (!j.success) throw new Error(j.error || 'Server error');
       var data = { availability: j.data || [], attendance: j.attendance || [], config: j.config || {}, roster: j.roster || [] };
-      cache[key] = { data: data, time: Date.now() };
+      if (myGen === gen) {              // nothing was saved while this request was running
+        cache[key] = { data: data, time: Date.now(), gen: gen };
+        if (!opts.all) saveLast(data);
+      }
       return data;
     })();
-    inflight[key] = p;
-    try { return await p; } finally { delete inflight[key]; }
+    var entry = { p: p, gen: myGen };
+    inflight[key] = entry;
+    try { return await p; } finally { if (inflight[key] === entry) delete inflight[key]; }
   }
 
   // payload must include "action": "upsert" | "attendance" | "config"
@@ -66,7 +81,8 @@
     });
     var j = await res.json();
     if (!j.success) throw new Error(j.error || 'Server error');
-    cache = {}; // data changed, so never reuse older results
+    gen++;      // data changed: anything fetched before now is out of date
+    cache = {};
     return j;
   }
 
@@ -162,7 +178,7 @@
   }
 
   window.SeahawkSync = {
-    getUrl: getUrl, fetchAll: fetchAll, post: post, poll: poll, loadXLSX: loadXLSX,
+    getUrl: getUrl, fetchAll: fetchAll, cached: cached, post: post, poll: poll, loadXLSX: loadXLSX,
     currentWeekStart: currentWeekStart, currentWeekRange: currentWeekRange, findThisWeek: findThisWeek, addCoachDay: addCoachDay, removeCoachDay: removeCoachDay
   };
 })();
