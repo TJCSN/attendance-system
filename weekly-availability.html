@@ -434,7 +434,6 @@
                     <div class="day-name">
                         <span>Tuesday - Water</span>
                     </div>
-                    <div class="breakdown-details" id="tuesdayBreakdown"></div>
                     <div class="day-date" id="tuesdayDate"></div>
                     <div class="training-details">
                         <div class="training-type">💧 Water Training (6pm - 7pm)</div>
@@ -449,7 +448,6 @@
                     <div class="day-name">
                         <span>Wednesday</span>
                     </div>
-                    <div class="breakdown-details" id="wednesdayBreakdown"></div>
                     <div class="day-date" id="wednesdayDate"></div>
                     <div class="training-details">
                         <div class="training-type">🏃 Land Training (7:15pm - 8:30pm)</div>
@@ -465,7 +463,6 @@
                     <div class="day-name">
                         <span>Thursday - Water</span>
                     </div>
-                    <div class="breakdown-details" id="thursdayWaterBreakdown"></div>
                     <div class="day-date" id="thursdayWaterDate"></div>
                     <div class="training-details">
                         <div class="training-type">💧 Water Training (6pm - 7pm)</div>
@@ -480,7 +477,6 @@
                     <div class="day-name">
                         <span>Saturday</span>
                     </div>
-                    <div class="breakdown-details" id="saturdayBreakdown"></div>
                     <div class="day-date" id="saturdayDate"></div>
                     <div class="training-details">
                         <div class="training-type">💧 Water Training</div>
@@ -495,7 +491,6 @@
                     <div class="day-name">
                         <span>Sunday</span>
                     </div>
-                    <div class="breakdown-details" id="sundayBreakdown"></div>
                     <div class="day-date" id="sundayDate"></div>
                     <div class="training-details">
                         <div class="training-type">💧 Water Training</div>
@@ -1077,28 +1072,6 @@
  
             lastWho = { dayRoster, weekRange };
             renderWhoComing(dayRoster, weekRange);
-
-            // Left / Right / Cox badges under each day. Tap one to see who is coming on that side.
-            dayMappings.forEach(mapping => {
-                const breakdownElement = document.getElementById(mapping.id + 'Breakdown');
-                const counts = dayCounts[mapping.key];
-                if (!breakdownElement) return;
-                if (counts.total > 0) {
-                    let breakdownHTML = '';
-                    if (counts.left > 0) {
-                        breakdownHTML += `<span class="breakdown-badge left" onclick="showMemberList('${mapping.key}', 'left', event)">⬅️ ${counts.left} Left</span>`;
-                    }
-                    if (counts.right > 0) {
-                        breakdownHTML += `<span class="breakdown-badge right" onclick="showMemberList('${mapping.key}', 'right', event)">${counts.right} Right ➡️</span>`;
-                    }
-                    if (counts.cox > 0) {
-                        breakdownHTML += `<span class="breakdown-badge cox" onclick="showMemberList('${mapping.key}', 'cox', event)">🎯 ${counts.cox} Cox</span>`;
-                    }
-                    breakdownElement.innerHTML = breakdownHTML;
-                } else {
-                    breakdownElement.innerHTML = '';
-                }
-            });
         }
  
         function calculateNextWeekDates() {
