@@ -267,6 +267,28 @@
     <script>
         let allAttendance = [];
         let filteredData = [];
+        let rosterByName = {};     // fills in gender / category / side for older records that did not save them
+        let rosterPromise = null;
+        const normName = s => String(s || '').trim().toLowerCase();
+
+        // 'female' | 'male' | '' (unknown). "female" contains the letters "male", so it must be checked first.
+        function genderOf(g) {
+            const s = String(g || '').trim().toLowerCase();
+            if (!s) return '';
+            if (s.startsWith('f') || s.includes('female') || s.includes('lady') || s.includes('ladies') || s.includes('woman')) return 'female';
+            if (s.startsWith('m') || s.includes('male') || s.includes('gent') || s.includes('man')) return 'male';
+            return '';
+        }
+
+        function ensureRoster() {
+            if (!rosterPromise) {
+                rosterPromise = fetch('roster.json')
+                    .then(r => r.ok ? r.json() : {})
+                    .then(d => { (d.members || []).forEach(m => { rosterByName[normName(m.name)] = m; }); })
+                    .catch(() => {});
+            }
+            return rosterPromise;
+        }
  
         document.addEventListener('DOMContentLoaded', function() {
             SeahawkSync.poll(loadData, 30000); // loads now, then every 30s
@@ -276,7 +298,10 @@
             // Load attendance records from the shared sheet (falls back to this device)
             let note = '';
             try {
-                allAttendance = (await SeahawkSync.fetchAll({ force: true })).attendance;
+                await ensureRoster();
+                const all = await SeahawkSync.fetchAll({ force: true });
+                allAttendance = all.attendance;
+                (all.roster || []).forEach(m => { rosterByName[normName(m.name)] = m; });   // the live Roster tab wins
             } catch (e) {
                 console.warn('Sheet unavailable, using this device only:', e);
                 allAttendance = JSON.parse(localStorage.getItem('actualAttendance') || '[]');
@@ -334,24 +359,22 @@
  
             allAttendance.forEach(record => {
                 record.attendedDetails.forEach(member => {
+                    const known = rosterByName[normName(member.name)] || {};
                     allRecords.push({
                         date: record.date,
                         dayName: record.dayName,
                         display: record.display,
                         name: member.name,
-                        category: member.category,
-                        paddlingSide: member.paddlingSide,
-                        gender: member.gender || 'Not specified'
+                        category: member.category || known.category,
+                        paddlingSide: member.paddlingSide || known.paddlingSide,
+                        gender: member.gender || known.gender || 'Not specified'
                     });
                 });
             });
  
             // Apply gender filter
             if (genderFilter !== 'all') {
-                allRecords = allRecords.filter(record => {
-                    const gender = String(record.gender).toLowerCase();
-                    return gender.includes(genderFilter);
-                });
+                allRecords = allRecords.filter(record => genderOf(record.gender) === genderFilter);
             }
  
             // Apply date filter
@@ -371,14 +394,9 @@
             const uniqueMembers = new Set(filteredData.map(r => r.name)).size;
             const uniqueDates = new Set(filteredData.map(r => r.date)).size;
  
-            const ladies = filteredData.filter(r =>
-                String(r.gender).toLowerCase().includes('female')
-            ).length;
+            const ladies = filteredData.filter(r => genderOf(r.gender) === 'female').length;
  
-            const gents = filteredData.filter(r =>
-                String(r.gender).toLowerCase().includes('male') &&
-                !String(r.gender).toLowerCase().includes('female')
-            ).length;
+            const gents = filteredData.filter(r => genderOf(r.gender) === 'male').length;
  
             const statsHtml = `
                 <div class="stat-card">
@@ -434,10 +452,10 @@
  
                 // Gender badge
                 let genderBadge = '';
-                const gender = String(record.gender).toLowerCase();
-                if (gender.includes('female')) {
+                const gender = genderOf(record.gender);
+                if (gender === 'female') {
                     genderBadge = '<span class="badge badge-female">👩 Female</span>';
-                } else if (gender.includes('male')) {
+                } else if (gender === 'male') {
                     genderBadge = '<span class="badge badge-male">👨 Male</span>';
                 } else {
                     genderBadge = '<span style="color: #999; font-style: italic;">Not specified</span>';
