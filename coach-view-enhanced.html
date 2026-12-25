@@ -334,6 +334,10 @@
         <div class="filter-section" id="filterSection" style="display: none;">
             <h3>🎯 Filters</h3>
             <div class="filter-grid">
+                <div class="filter-group search-group">
+                    <label for="nameSearch">Search name</label>
+                    <input type="search" id="nameSearch" placeholder="🔍 Type a name…" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="applyFilters()">
+                </div>
                 <div class="filter-group">
                     <label>Gender</label>
                     <select id="genderFilter" onchange="applyFilters()">
@@ -439,7 +443,7 @@
 
         document.addEventListener('DOMContentLoaded', async function() {
             await loadRoster();
-            SeahawkSync.poll(refreshData, 30000); // loads now, then every 30s
+            SeahawkSync.poll(refreshData, 10000); // loads now, then every 10s
         });
  
         async function loadData() {
@@ -543,6 +547,7 @@
             // Reset filters
             document.getElementById('genderFilter').value = 'all';
             document.getElementById('categoryFilter').value = 'all';
+            document.getElementById('nameSearch').value = '';
  
             document.getElementById('filterSection').style.display = 'block';
             document.getElementById('emptyState').style.display = 'none';
@@ -550,16 +555,31 @@
             applyFilters();
         }
  
+        // 'female' | 'male' | '' (unknown)
+        function genderOf(g) {
+            const s = String(g || '').trim().toLowerCase();
+            if (!s) return '';
+            if (s.startsWith('f') || s.includes('female') || s.includes('lady') || s.includes('ladies') || s.includes('woman')) return 'female';
+            if (s.startsWith('m') || s.includes('male') || s.includes('gent') || s.includes('man')) return 'male';
+            return '';
+        }
+
         function applyFilters() {
             const genderFilter = document.getElementById('genderFilter').value;
             const categoryFilter = document.getElementById('categoryFilter').value;
+            // Name search: every word typed must appear in the name (any order, any capitals)
+            const nameWords = String(document.getElementById('nameSearch').value || '').toLowerCase().split(/\s+/).filter(Boolean);
  
             filteredMembers = allMembers.filter(member => {
-                // Gender filter
+                // Name search
+                if (nameWords.length) {
+                    const name = String(member.name || '').toLowerCase();
+                    if (!nameWords.every(w => name.includes(w))) return false;
+                }
+
+                // Gender filter ("female" contains the letters "male", so it is tested properly)
                 if (genderFilter !== 'all') {
-                    const gender = String(member.gender || '').toLowerCase();
-                    if (genderFilter === 'female' && !gender.includes('female')) return false;
-                    if (genderFilter === 'male' && !gender.includes('male')) return false;
+                    if (genderOf(member.gender) !== genderFilter) return false;
                 }
  
                 // Category filter
@@ -806,6 +826,7 @@
             const currentDate = select.value;
             const gender = document.getElementById('genderFilter').value;
             const category = document.getElementById('categoryFilter').value;
+            const nameQuery = document.getElementById('nameSearch').value;
 
             await loadData();
 
@@ -818,6 +839,7 @@
                 // keep the coach's filters across refreshes
                 document.getElementById('genderFilter').value = gender;
                 document.getElementById('categoryFilter').value = category;
+                document.getElementById('nameSearch').value = nameQuery;
                 applyFilters();
             } else {
                 loadMembers(); // selected day is no longer in view (new week) - clear the old lists
