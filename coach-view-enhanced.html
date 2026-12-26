@@ -334,10 +334,6 @@
         <div class="filter-section" id="filterSection" style="display: none;">
             <h3>🎯 Filters</h3>
             <div class="filter-grid">
-                <div class="filter-group search-group">
-                    <label for="nameSearch">Search name</label>
-                    <input type="search" id="nameSearch" placeholder="🔍 Type a name…" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="applyFilters()">
-                </div>
                 <div class="filter-group">
                     <label>Gender</label>
                     <select id="genderFilter" onchange="applyFilters()">
@@ -362,8 +358,14 @@
                 </div>
             </div>
             <div class="walkin" style="margin-top: 16px;">
-                <label for="addMemberSelect">➕ Add someone who didn't submit the form</label>
+                <label for="addMemberSearch">➕ Add someone who didn't submit the form</label>
                 <div class="walkin-row">
+                    <div class="namepick">
+                        <input type="text" id="addMemberSearch" hidden placeholder="🔍 Type to search a member…"
+                            autocomplete="off" autocapitalize="off" spellcheck="false"
+                            role="combobox" aria-expanded="false" aria-controls="addMemberList" aria-autocomplete="list">
+                        <ul id="addMemberList" role="listbox" hidden></ul>
+                    </div>
                     <select id="addMemberSelect"><option value="">-- Choose a member --</option></select>
                     <button class="btn btn-success" id="addMemberBtn" onclick="addMemberToDay()">Add to this day</button>
                 </div>
@@ -547,7 +549,6 @@
             // Reset filters
             document.getElementById('genderFilter').value = 'all';
             document.getElementById('categoryFilter').value = 'all';
-            document.getElementById('nameSearch').value = '';
  
             document.getElementById('filterSection').style.display = 'block';
             document.getElementById('emptyState').style.display = 'none';
@@ -567,16 +568,8 @@
         function applyFilters() {
             const genderFilter = document.getElementById('genderFilter').value;
             const categoryFilter = document.getElementById('categoryFilter').value;
-            // Name search: every word typed must appear in the name (any order, any capitals)
-            const nameWords = String(document.getElementById('nameSearch').value || '').toLowerCase().split(/\s+/).filter(Boolean);
  
             filteredMembers = allMembers.filter(member => {
-                // Name search
-                if (nameWords.length) {
-                    const name = String(member.name || '').toLowerCase();
-                    if (!nameWords.every(w => name.includes(w))) return false;
-                }
-
                 // Gender filter ("female" contains the letters "male", so it is tested properly)
                 if (genderFilter !== 'all') {
                     if (genderOf(member.gender) !== genderFilter) return false;
@@ -775,9 +768,16 @@
             const options = Object.values(rosterMap)
                 .filter(m => m.active !== false && !onDay.has(norm(m.name)))
                 .sort((a, b) => a.name.localeCompare(b.name));
-            document.getElementById('addMemberSelect').innerHTML =
+            const select = document.getElementById('addMemberSelect');
+            const keep = select.value;
+            select.innerHTML =
                 '<option value="">-- Choose a member --</option>' +
                 options.map(m => `<option value="${m.name.replace(/"/g, '&quot;')}">${m.name}</option>`).join('');
+            if (keep && options.some(m => m.name === keep)) {
+                select.value = keep;                                   // still available: keep the choice
+            } else if (keep && window.clearAddMemberSearch) {
+                window.clearAddMemberSearch();                         // got added (here or by another coach): reset the box
+            }
         }
 
         async function addMemberToDay() {
@@ -826,7 +826,6 @@
             const currentDate = select.value;
             const gender = document.getElementById('genderFilter').value;
             const category = document.getElementById('categoryFilter').value;
-            const nameQuery = document.getElementById('nameSearch').value;
 
             await loadData();
 
@@ -839,7 +838,6 @@
                 // keep the coach's filters across refreshes
                 document.getElementById('genderFilter').value = gender;
                 document.getElementById('categoryFilter').value = category;
-                document.getElementById('nameSearch').value = nameQuery;
                 applyFilters();
             } else {
                 loadMembers(); // selected day is no longer in view (new week) - clear the old lists
@@ -923,6 +921,96 @@
  
             alert(`✅ Excel exported!\n\n${dayInfo.name}, ${dayInfo.display}${filterText}\n🚣 ${filteredMembers.length} paddlers\n⬅️ ${leftPaddlers.length} left | ${rightPaddlers.length} right ➡️`);
         }
+
+        // ---------- type-to-search for "Add someone who didn't submit the form" ----------
+        // Typing narrows the member list; choosing a name sets the original <select id="addMemberSelect">,
+        // so addMemberToDay() works exactly as before. If this fails, the plain dropdown stays visible.
+        function initAddMemberSearch() {
+            const input = document.getElementById('addMemberSearch');
+            const list = document.getElementById('addMemberList');
+            const select = document.getElementById('addMemberSelect');
+            if (!input || !list || !select || !input.addEventListener) return;
+
+            let names = [];
+            let active = -1;
+            const squash = s => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
+
+            function readNames() {
+                names = Array.from(select.options).filter(o => o.value).map(o => o.value);
+            }
+            function matches(query) {
+                const q = squash(query);
+                if (!q) return names.slice();
+                const words = q.split(' ');
+                return names.filter(n => { const t = squash(n); return words.every(w => t.includes(w)); });
+            }
+            function openList() { list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+            function closeList() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; }
+            function highlight(i) {
+                const items = Array.from(list.children).filter(li => li.dataset.name);
+                items.forEach((li, idx) => li.classList.toggle('active', idx === i));
+                active = i;
+                if (items[i] && items[i].scrollIntoView) items[i].scrollIntoView({ block: 'nearest' });
+            }
+            function choose(name) {
+                select.value = name;
+                input.value = name;
+                closeList();
+                if (input.blur) input.blur();
+            }
+            function render() {
+                readNames();
+                const found = matches(input.value);
+                list.innerHTML = '';
+                active = -1;
+                if (found.length === 0) {
+                    const li = document.createElement('li');
+                    li.className = 'none';
+                    li.textContent = names.length === 0 ? 'Everyone is already on this day' : 'No name found - check the spelling';
+                    list.appendChild(li);
+                } else {
+                    found.forEach(n => {
+                        const li = document.createElement('li');
+                        li.setAttribute('role', 'option');
+                        li.dataset.name = n;
+                        li.textContent = n;   // textContent, so a name can never inject HTML
+                        li.addEventListener('mousedown', e => { e.preventDefault(); choose(n); });
+                        list.appendChild(li);
+                    });
+                }
+                openList();
+            }
+
+            input.addEventListener('focus', render);
+            input.addEventListener('input', () => {
+                if (select.value && squash(input.value) !== squash(select.value)) select.value = '';   // typing again = pick someone else
+                render();
+            });
+            input.addEventListener('keydown', e => {
+                const items = Array.from(list.children).filter(li => li.dataset.name);
+                if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) render(); highlight(Math.min(active + 1, items.length - 1)); }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(Math.max(active - 1, 0)); }
+                else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const pick = items[active] || (items.length === 1 ? items[0] : null);
+                    if (pick) choose(pick.dataset.name);
+                } else if (e.key === 'Escape') { closeList(); }
+            });
+            input.addEventListener('blur', closeList);
+
+            // the list of available members is rebuilt on every refresh; keep this list in step with it
+            if (typeof MutationObserver !== 'undefined') {
+                new MutationObserver(() => { readNames(); if (!list.hidden) render(); }).observe(select, { childList: true });
+            }
+
+            window.clearAddMemberSearch = function () { input.value = ''; select.value = ''; closeList(); };
+
+            // success: swap the plain dropdown for the search box
+            input.hidden = false;
+            select.hidden = true;
+        }
+
+        try { initAddMemberSearch(); } catch (e) { console.warn('Search not started, using the plain dropdown:', e); }
     </script>
 </body>
 </html>
