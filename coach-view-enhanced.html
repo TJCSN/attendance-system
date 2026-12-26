@@ -377,7 +377,7 @@
         </div>
  
         <div class="boat-container" id="boatContainer" style="display: none;">
-            <h2 style="text-align: center; color: #333; margin-bottom: 20px;">🚣 Boat Seating Arrangement</h2>
+            <h2 style="text-align: center; color: #333; margin-bottom: 20px;">🚣 Boat Seating Arrangement <span class="boat-date" id="boatDate"></span></h2>
             <div class="boat-layout">
                 <div class="side-section">
                     <div class="side-header">⬅️ LEFT SIDE</div>
@@ -590,6 +590,18 @@
  
         function displayBoatArrangement() {
             document.querySelectorAll('.unspecified-block').forEach(el => el.remove());
+
+            // Show which training day this boat is for, beside the heading
+            const dateTag = document.getElementById('boatDate');
+            const pickedDate = document.getElementById('trainingDaySelect').value;
+            if (dateTag) {
+                if (pickedDate) {
+                    const [y, m, d] = pickedDate.split('-').map(Number);
+                    dateTag.textContent = new Date(y, m - 1, d).toLocaleDateString('en-SG', { weekday: 'long', day: 'numeric', month: 'short' });
+                } else {
+                    dateTag.textContent = '';
+                }
+            }
             // Separate by paddling side
             const leftPaddlers = filteredMembers.filter(m =>
                 String(m.paddlingSide || '').toLowerCase().includes('left')
