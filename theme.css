@@ -182,3 +182,8 @@ body.sh .name-group .namepick ul{ text-align:center; }
 body.sh .name-group .namepick li{ justify-content:center; }
 body.sh .jump-who{ display:flex; align-items:center; justify-content:center; min-height:46px; margin:0 0 20px; padding:8px 16px; border:2px solid var(--sea); border-radius:10px; background:#fff; color:var(--sea-dark); font-weight:700; text-decoration:none; }
 body.sh .jump-who:hover{ background:var(--sea-tint); }
+
+/* ---------- coach view: name search ---------- */
+body.sh input[type=search]{ min-height:46px; padding:8px 12px; font-size:16px; color:var(--ink); background:#fff; border:2px solid var(--line); border-radius:10px; width:100%; box-sizing:border-box; }
+body.sh input[type=search]:focus{ border-color:var(--sea); }
+body.sh .walkin-row .namepick{ flex:1 1 220px; min-width:0; }
