@@ -187,3 +187,5 @@ body.sh .jump-who:hover{ background:var(--sea-tint); }
 body.sh input[type=search]{ min-height:46px; padding:8px 12px; font-size:16px; color:var(--ink); background:#fff; border:2px solid var(--line); border-radius:10px; width:100%; box-sizing:border-box; }
 body.sh input[type=search]:focus{ border-color:var(--sea); }
 body.sh .walkin-row .namepick{ flex:1 1 220px; min-width:0; }
+body.sh .boat-date{ display:inline-block; margin-left:10px; padding:3px 14px; border-radius:999px; background:var(--ink); color:#fff; font-size:.75em; font-weight:700; vertical-align:middle; }
+body.sh .boat-date:empty{ display:none; }
