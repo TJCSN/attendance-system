@@ -382,8 +382,11 @@
                 padding: 12px;
             }
         }
+
+        /* ladies in "Who's coming": kept here too so it never depends on theme.css being up to date */
+        body .who .side .nm.lady { background: #ffe4ef; color: #9d174d; font-weight: 600; border-left: 4px solid #ec6aa4; }
     </style>
-    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="theme.css?v=12">
 </head>
 <body class="sh sh-member">
     <div class="container">
@@ -525,10 +528,11 @@
         </div>
     </div>
  
-    <script src="sync.js"></script>
+    <script src="sync.js?v=12"></script>
     <script>SeahawkSync.fetchAll().catch(function () {}); // start loading the shared data right away</script>
     <script>
         let allMembers = [];
+        let jsonMembers = [];   // members from roster.json: used when the live Roster tab has no gender / side for someone
         let nextWeekDates = {};
         let trainingDetails = null;
         let googleSheetsApiUrl = null;
@@ -540,6 +544,7 @@
             disablePastDays(); // Disable checkboxes for past training days
             renderWhoFromCache();   // instant, from this phone's last copy
             updateAttendeeCounts(); // then the fresh list
+            startLiveRefresh();     // and keep it live while the page is open
             console.log('✅ Initialization complete');
  
             // Debug: Check if everything loaded
@@ -587,6 +592,7 @@
                     const data = await response.json();
                     if (data.members && data.members.length > 0) {
                         allMembers = data.members;
+                        jsonMembers = data.members.slice();
                         trainingDetails = data.trainingDetails || null;
                         googleSheetsApiUrl = data.googleSheetsApiUrl || null;
                         console.log('✅ Loaded roster from roster.json');
@@ -826,11 +832,28 @@
         }
  
  
+        // Looks a member up by name in the live roster first, then roster.json: returns the first non-empty value
+        function lookupMember(name, field) {
+            const key = String(name || '').trim().toLowerCase();
+            for (const list of [allMembers, jsonMembers]) {
+                const m = list.find(x => x.name && x.name.trim().toLowerCase() === key && x[field]);
+                if (m) return m[field];
+            }
+            return '';
+        }
+
         // Paddling side from the roster (preferred) or from the response itself, lower-cased
         function memberSide(name, fallback) {
-            const key = String(name || '').trim().toLowerCase();
-            const m = allMembers.find(x => x.name && x.name.trim().toLowerCase() === key);
-            return String((m && m.paddlingSide) || fallback || '').trim().toLowerCase();
+            return String(lookupMember(name, 'paddlingSide') || fallback || '').trim().toLowerCase();
+        }
+
+        // 'female' | 'male' | '' . "female" contains the letters "male", so female is tested first.
+        function memberGender(name, fallback) {
+            const g = String(lookupMember(name, 'gender') || fallback || '').trim().toLowerCase();
+            if (!g) return '';
+            if (g === 'w' || g === 'l' || g.startsWith('f') || g.includes('female') || g.includes('lady') || g.includes('ladies') || g.includes('woman') || g.includes('women') || g.includes('girl')) return 'female';
+            if (g === 'g' || g.startsWith('m') || g.includes('male') || g.includes('gent') || g.includes('man') || g.includes('boy')) return 'male';
+            return '';
         }
 
         function sideColumn(cls, title, people) {
@@ -841,7 +864,7 @@
             col.appendChild(head);
             people.forEach(p => {
                 const nm = document.createElement('div');
-                nm.className = 'nm';
+                nm.className = p.gender === 'female' ? 'nm lady' : 'nm';   // ladies are shown in pink
                 nm.textContent = p.name;   // textContent, so names can never inject HTML
                 col.appendChild(nm);
             });
@@ -863,6 +886,11 @@
             ];
             const [sy, sm, sd] = weekRange.start.split('-').map(Number);
             const order = allDays.filter(([, , offset]) => dateToString(new Date(sy, sm - 1, sd + offset)) >= weekRange.today);
+            // Nothing changed since the last refresh? Leave the screen alone (no flicker, open lists stay open)
+            const sig = JSON.stringify([order.map(o => [o[0], (dayRoster[o[0]] || []).map(p => [p.name, p.side, p.display, p.gender])]), cancelledDays]);
+            if (sig === lastWhoSig && box.children.length > 0) return;
+            lastWhoSig = sig;
+
             let openKey = null;
             order.forEach(([key]) => {
                 const list = dayRoster[key] || [];
@@ -892,7 +920,9 @@
                     return;
                 }
                 const details = document.createElement('details');
-                if (key === openKey) details.open = true;
+                // keep whatever the member opened or closed; the next training day is open the first time
+                details.open = (key in whoOpenState) ? whoOpenState[key] : (key === openKey);
+                details.addEventListener('toggle', () => { whoOpenState[key] = details.open; });
 
                 const summary = document.createElement('summary');
                 const label = document.createElement('span');
@@ -924,6 +954,9 @@
             return r.weekStart >= w.start && r.weekStart <= w.end;
         }
 
+        const LIVE_REFRESH_MS = 10000;   // how often an open page asks for new sign-ups (10 seconds)
+        const whoOpenState = {};         // which day lists the member has opened/closed (kept across refreshes)
+        let lastWhoSig = '';             // fingerprint of what is on screen, so an unchanged list is not redrawn
         let lastResponses = [];   // the latest list of sign-ups, so a new one can be shown instantly
 
         function setWhoStatus(text) {
@@ -957,26 +990,46 @@
             }
         }
 
-        async function updateAttendeeCounts() {
+        async function updateAttendeeCounts(force) {
             // Load all responses from Google Sheets (if configured) or localStorage
             let allResponses = [];
 
             if (await SeahawkSync.getUrl()) {
                 try {
-                    allResponses = (await SeahawkSync.fetchAll()).availability;
+                    // If someone saved while this request was running, its answer may be older than the save: ask again once
+                    for (let attempt = 0; attempt < 2; attempt++) {
+                        const savedBefore = SeahawkSync.generation();
+                        allResponses = (await SeahawkSync.fetchAll(force ? { force: true } : undefined)).availability;
+                        if (savedBefore === SeahawkSync.generation()) break;
+                        force = true;
+                    }
                     console.log(`✅ Loaded ${allResponses.length} submissions from Google Sheets`);
-                    setWhoStatus('');
+                    setWhoStatus('● Live · updated ' + new Date().toLocaleTimeString('en-SG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
                 } catch (e) {
                     console.error('Error loading from Google Sheets:', e);
                     // Fall back to localStorage
                     allResponses = JSON.parse(localStorage.getItem('weeklyAvailability') || '[]');
-                    setWhoStatus('offline - may be out of date');
+                    setWhoStatus('offline - retrying…');
                 }
             } else {
                 // No Google Sheets configured, use localStorage
                 allResponses = JSON.parse(localStorage.getItem('weeklyAvailability') || '[]');
             }
             renderAttendance(allResponses);
+        }
+
+        // Keeps the page live: asks for new sign-ups every few seconds while the page is visible,
+        // and straight away when the member comes back to the page.
+        function startLiveRefresh() {
+            let busy = false;
+            const tick = async () => {
+                if (busy || document.hidden) return;   // one request at a time; nothing while the page is in the background
+                busy = true;
+                try { await updateAttendeeCounts(true); } catch (e) { console.warn('Live refresh failed:', e); } finally { busy = false; }
+            };
+            setInterval(tick, LIVE_REFRESH_MS);
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+            if (window.addEventListener) window.addEventListener('focus', tick);
         }
 
         function renderAttendance(allResponses) {
@@ -1040,7 +1093,7 @@
                         const dayName = day.name.toLowerCase();
                         if (dayCounts.hasOwnProperty(dayName)) {
                             dayCounts[dayName].total++;
-                            dayRoster[dayName].push({ name: response.name, date: day.date, display: day.display, side: memberSide(response.name, response.paddlingSide) });
+                            dayRoster[dayName].push({ name: response.name, date: day.date, display: day.display, side: memberSide(response.name, response.paddlingSide), gender: memberGender(response.name, response.gender) });
  
                             // Check paddling side or category for role
                             const paddlingSide = String(response.paddlingSide || '').toLowerCase();
@@ -1391,7 +1444,7 @@
                 updateSelection();
                 showMyResponseNow(record);
                 checkExistingSubmission(name).catch(e => console.warn(e));
-                updateAttendeeCounts().catch(e => console.warn('Count refresh failed:', e));
+                updateAttendeeCounts(true).catch(e => console.warn('Count refresh failed:', e));
                 alert("✅ Done. You've been removed from the rest of this week's training.");
             } catch (e) {
                 console.error('Withdraw error:', e);
@@ -1539,7 +1592,7 @@
 
             // Show the new sign-up in "Who's coming" immediately, then confirm with fresh data in the background
             showMyResponseNow(availability);
-            updateAttendeeCounts().catch(e => console.warn('Count refresh failed:', e));
+            updateAttendeeCounts(true).catch(e => console.warn('Count refresh failed:', e));
  
             // Show success message
             document.getElementById('successMessage').classList.add('show');
